@@ -78,6 +78,7 @@ public partial class MainWindow : Window
     private WorldSize _resizeStartSize;
     private Guid? _editingItemId;
     private TextBox? _editingTextBox;
+    private Dictionary<Guid, double> _itemDragTextScrollRatios = new();
     private Guid? _lastPasteCanvasId;
     private WorldPoint? _lastPasteAnchor;
     private string? _lastPasteFingerprint;
@@ -440,7 +441,7 @@ public partial class MainWindow : Window
         switch (item)
         {
             case TextItemModel text:
-                element.Padding = new Thickness(18);
+                element.Padding = new Thickness(18, 18, 6, 18);
                 element.Background = new SolidColorBrush(Color.FromArgb(246, 25, 25, 27));
                 element.BorderBrush = new SolidColorBrush(Color.FromArgb(205, 71, 80, 87));
                 element.BorderThickness = new Thickness(1);
@@ -886,6 +887,12 @@ public partial class MainWindow : Window
             return;
         }
 
+        // Selection/hover changes adjust the TextItem border. That can cause
+        // WPF's internal ScrollViewer to remeasure and reset its offset. Keep
+        // the relative position across that visual refresh so a normal click
+        // never jumps a long TextItem back to its first line.
+        var textScrollRatios = CaptureTextScrollRatios(canvas.Items);
+
         foreach (var item in canvas.Items)
         {
             if (!_itemElements.TryGetValue(item.Id, out var element))
@@ -917,6 +924,23 @@ public partial class MainWindow : Window
 
             UpdateItemAppearance(item, element);
         }
+
+        ScheduleTextScrollRestores(textScrollRatios);
+    }
+
+    private Dictionary<Guid, double> CaptureTextScrollRatios(IEnumerable<ItemModel> items)
+    {
+        var ratios = new Dictionary<Guid, double>();
+        foreach (var textItem in items.OfType<TextItemModel>())
+        {
+            if (_itemElements.TryGetValue(textItem.Id, out var textElement) &&
+                TryGetVerticalScrollRatio(textElement.Child) is double ratio)
+            {
+                ratios[textItem.Id] = ratio;
+            }
+        }
+
+        return ratios;
     }
 
     private static void UpdateNonTextVisualSize(ItemModel item, Border visualSurface)
@@ -2384,7 +2408,10 @@ public partial class MainWindow : Window
         BeginTextEdit(item);
     }
 
-    private void BeginTextEdit(TextItemModel item)
+    private void BeginTextEdit(
+        TextItemModel item,
+        Point? caretElementPoint = null,
+        double? previewScrollRatio = null)
     {
         if (_editingItemId == item.Id)
         {
@@ -2403,7 +2430,7 @@ public partial class MainWindow : Window
         }
 
         var editor = CreateTextEditor(item);
-        element.Padding = new Thickness(12);
+        element.Padding = new Thickness(12, 12, 5, 12);
         element.Child = editor;
         _editingItemId = item.Id;
         _editingTextBox = editor;
@@ -2413,7 +2440,7 @@ public partial class MainWindow : Window
         RefreshItemVisuals();
 
         Dispatcher.BeginInvoke(
-            DispatcherPriority.Input,
+            DispatcherPriority.Render,
             new Action(() =>
             {
                 if (_editingTextBox != editor)
@@ -2421,8 +2448,62 @@ public partial class MainWindow : Window
                     return;
                 }
 
+                // The preview and editor use different control trees. Keep the
+                // original click in the item's local coordinate system, then
+                // wait for the editor's own layout before converting it to a
+                // character index. Converting directly from ViewportHost while
+                // the editor is still measuring makes WPF snap to index zero.
+                element.UpdateLayout();
+                editor.UpdateLayout();
                 editor.Focus();
-                editor.CaretIndex = editor.Text.Length;
+
+                var editorScrollViewer = FindDescendantScrollViewer(editor);
+                if (previewScrollRatio is double scrollRatio && editorScrollViewer is not null)
+                {
+                    editorScrollViewer.ScrollToVerticalOffset(
+                        scrollRatio * editorScrollViewer.ScrollableHeight);
+                    editor.UpdateLayout();
+                }
+
+                var caretIndex = editor.Text.Length;
+                if (caretElementPoint is Point itemPoint &&
+                    editor.ActualWidth > 0 &&
+                    editor.ActualHeight > 0)
+                {
+                    try
+                    {
+                        var editorPoint = element.TranslatePoint(itemPoint, editor);
+                        var clampedPoint = new Point(
+                            Math.Clamp(editorPoint.X, 0, Math.Max(0, editor.ActualWidth - 1)),
+                            Math.Clamp(editorPoint.Y, 0, Math.Max(0, editor.ActualHeight - 1)));
+                        var pointIndex = editor.GetCharacterIndexFromPoint(clampedPoint, snapToText: true);
+                        if (pointIndex >= 0)
+                        {
+                            caretIndex = Math.Clamp(pointIndex, 0, editor.Text.Length);
+                        }
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // Keep the safe end-of-document fallback when layout
+                        // is not ready for coordinate-to-text mapping.
+                    }
+                    catch (ArgumentException)
+                    {
+                        // The editor can be replaced while a deferred input
+                        // callback is being processed.
+                    }
+                }
+
+                editor.CaretIndex = caretIndex;
+                editor.SelectionLength = 0;
+                if (previewScrollRatio is double finalScrollRatio && editorScrollViewer is not null)
+                {
+                    // Focus and changing the caret can nudge TextBox's native
+                    // ScrollViewer. Re-apply the captured thumb position after
+                    // the caret has been installed.
+                    editorScrollViewer.ScrollToVerticalOffset(
+                        finalScrollRatio * editorScrollViewer.ScrollableHeight);
+                }
             }));
     }
 
@@ -2444,7 +2525,7 @@ public partial class MainWindow : Window
         if (item is not null && _itemElements.TryGetValue(itemId, out var element))
         {
             item.MarkdownSource = editor.Text;
-            element.Padding = new Thickness(18);
+            element.Padding = new Thickness(18, 18, 6, 18);
             element.Child = MarkdownPreviewRenderer.CreatePreview(item.MarkdownSource);
         }
 
@@ -2574,44 +2655,44 @@ public partial class MainWindow : Window
         var isTop = pointer.Y <= hitThickness;
         var isBottom = pointer.Y >= WindowRoot.ActualHeight - hitThickness;
 
-        if (isTop && isLeft)
-        {
-            return ResizeDirection.TopLeft;
-        }
-
-        if (isTop && isRight)
-        {
-            return ResizeDirection.TopRight;
-        }
-
-        if (isBottom && isLeft)
-        {
-            return ResizeDirection.BottomLeft;
-        }
-
-        if (isBottom && isRight)
-        {
-            return ResizeDirection.BottomRight;
-        }
-
         if (isTop)
         {
-            return ResizeDirection.Top;
+            var horizontalProgress = Math.Clamp(pointer.X / WindowRoot.ActualWidth, 0, 1);
+            return horizontalProgress <= ResizeCornerFraction
+                ? ResizeDirection.TopLeft
+                : horizontalProgress >= 1 - ResizeCornerFraction
+                    ? ResizeDirection.TopRight
+                    : ResizeDirection.Top;
         }
 
         if (isBottom)
         {
-            return ResizeDirection.Bottom;
+            var horizontalProgress = Math.Clamp(pointer.X / WindowRoot.ActualWidth, 0, 1);
+            return horizontalProgress <= ResizeCornerFraction
+                ? ResizeDirection.BottomLeft
+                : horizontalProgress >= 1 - ResizeCornerFraction
+                    ? ResizeDirection.BottomRight
+                    : ResizeDirection.Bottom;
         }
 
         if (isLeft)
         {
-            return ResizeDirection.Left;
+            var verticalProgress = Math.Clamp(pointer.Y / WindowRoot.ActualHeight, 0, 1);
+            return verticalProgress <= ResizeCornerFraction
+                ? ResizeDirection.TopLeft
+                : verticalProgress >= 1 - ResizeCornerFraction
+                    ? ResizeDirection.BottomLeft
+                    : ResizeDirection.Left;
         }
 
         if (isRight)
         {
-            return ResizeDirection.Right;
+            var verticalProgress = Math.Clamp(pointer.Y / WindowRoot.ActualHeight, 0, 1);
+            return verticalProgress <= ResizeCornerFraction
+                ? ResizeDirection.TopRight
+                : verticalProgress >= 1 - ResizeCornerFraction
+                    ? ResizeDirection.BottomRight
+                    : ResizeDirection.Right;
         }
 
         return null;
@@ -2679,8 +2760,28 @@ public partial class MainWindow : Window
         {
             if (e.ClickCount >= 2 && FindCurrentItem(itemId) is TextItemModel textItem)
             {
+                Point? caretElementPoint = null;
+                double? previewScrollRatio = null;
+                if (_itemElements.TryGetValue(itemId, out var itemElement))
+                {
+                    try
+                    {
+                        previewScrollRatio = TryGetVerticalScrollRatio(itemElement.Child);
+                        caretElementPoint = ViewportHost.TranslatePoint(pointer, itemElement);
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // Keep the end-of-document fallback if the visual tree
+                        // is being rebuilt during the double-click.
+                    }
+                    catch (ArgumentException)
+                    {
+                        // Keep the safe fallback for a detached visual.
+                    }
+                }
+
                 BringItemToFront(textItem);
-                BeginTextEdit(textItem);
+                BeginTextEdit(textItem, caretElementPoint, previewScrollRatio);
                 e.Handled = true;
                 return;
             }
@@ -2892,12 +2993,19 @@ public partial class MainWindow : Window
             return;
         }
 
+        var scrollItems = _viewState.IsItemSelected(itemId)
+            ? canvas.Items.Where(candidate => _viewState.IsItemSelected(candidate.Id))
+            : new[] { item };
+        _itemDragTextScrollRatios = CaptureTextScrollRatios(scrollItems);
+
         BringItemToFront(item);
 
         if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
         {
             _viewState.ToggleItemSelection(itemId);
             RefreshItemVisuals();
+            ScheduleTextScrollRestores(_itemDragTextScrollRatios);
+            _itemDragTextScrollRatios = new Dictionary<Guid, double>();
             return;
         }
 
@@ -2922,6 +3030,7 @@ public partial class MainWindow : Window
         _itemDragActive = true;
         ViewportHost.CaptureMouse();
         RefreshItemVisuals();
+        ScheduleTextScrollRestores(_itemDragTextScrollRatios);
     }
 
     private void BringItemToFront(ItemModel item)
@@ -3200,7 +3309,10 @@ public partial class MainWindow : Window
         else
         {
             RefreshItemVisuals();
+            ScheduleTextScrollRestores(_itemDragTextScrollRatios);
         }
+
+        _itemDragTextScrollRatios = new Dictionary<Guid, double>();
     }
 
     private void BeginMarquee(Point pointer)
@@ -3668,6 +3780,97 @@ public partial class MainWindow : Window
             : null;
     }
 
+    private static ScrollViewer? FindDescendantScrollViewer(DependencyObject? source)
+    {
+        if (source is null)
+        {
+            return null;
+        }
+
+        if (source is ScrollViewer scrollViewer)
+        {
+            return scrollViewer;
+        }
+
+        if (source is Control control)
+        {
+            control.ApplyTemplate();
+        }
+
+        if (source is not Visual && source is not System.Windows.Media.Media3D.Visual3D)
+        {
+            return null;
+        }
+
+        for (var index = 0; index < VisualTreeHelper.GetChildrenCount(source); index++)
+        {
+            var result = FindDescendantScrollViewer(VisualTreeHelper.GetChild(source, index));
+            if (result is not null)
+            {
+                return result;
+            }
+        }
+
+        return null;
+    }
+
+    private static double? TryGetVerticalScrollRatio(DependencyObject? source)
+    {
+        var scrollViewer = FindDescendantScrollViewer(source);
+        if (scrollViewer is null)
+        {
+            return null;
+        }
+
+        if (scrollViewer.ScrollableHeight <= 0)
+        {
+            return null;
+        }
+
+        return Math.Clamp(
+            scrollViewer.VerticalOffset / scrollViewer.ScrollableHeight,
+            0,
+            1);
+    }
+
+    private void ScheduleTextScrollRestores(IReadOnlyDictionary<Guid, double> ratios)
+    {
+        var pending = ratios.ToArray();
+        if (pending.Length == 0)
+        {
+            return;
+        }
+
+        Dispatcher.BeginInvoke(
+            DispatcherPriority.ContextIdle,
+            new Action(() =>
+            {
+                foreach (var entry in pending)
+                {
+                    if (_itemElements.TryGetValue(entry.Key, out var textElement))
+                    {
+                        RestoreVerticalScrollRatio(textElement.Child, entry.Value);
+                    }
+                }
+            }));
+    }
+
+    private static void RestoreVerticalScrollRatio(DependencyObject? source, double ratio)
+    {
+        var scrollViewer = FindDescendantScrollViewer(source);
+        if (scrollViewer is null)
+        {
+            return;
+        }
+
+        scrollViewer.UpdateLayout();
+        if (scrollViewer.ScrollableHeight > 0)
+        {
+            scrollViewer.ScrollToVerticalOffset(
+                Math.Clamp(ratio, 0, 1) * scrollViewer.ScrollableHeight);
+        }
+    }
+
     private static bool IsDescendantOf(DependencyObject? source, DependencyObject ancestor)
     {
         for (var current = source; current is not null; current = GetVisualParent(current))
@@ -3850,8 +4053,10 @@ public partial class MainWindow : Window
 
     private bool IsActiveTextItemScrollSource(DependencyObject? source, Point pointer)
     {
-        if (!IsInsideScrollViewer(source) ||
-            !TryGetItemIdAt(
+        // Preview and editing TextItems use different native control trees.
+        // Resolve the active Item from the pointer bounds instead of requiring
+        // the original source to expose a particular ScrollViewer ancestor.
+        if (!TryGetItemIdAt(
                 source,
                 pointer,
                 includeCaption: false,

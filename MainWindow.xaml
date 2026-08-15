@@ -563,6 +563,22 @@
                 MouseMove="WindowDragRing_OnMouseMove"
                 MouseLeave="WindowDragRing_OnMouseLeave"
                 MouseLeftButtonDown="WindowDragRing_OnMouseLeftButtonDown" />
+        <!-- Centered Dynamic-Island-like drag target; the outer ring remains the resize target. -->
+        <Border x:Name="WindowDragIsland"
+                Width="180"
+                Height="24"
+                Margin="0,8,0,0"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Top"
+                Background="Transparent"
+                BorderBrush="Transparent"
+                CornerRadius="12"
+                Cursor="SizeAll"
+                ToolTip="Drag window"
+                Panel.ZIndex="1110"
+                MouseMove="WindowDragRing_OnMouseMove"
+                MouseLeave="WindowDragRing_OnMouseLeave"
+                MouseLeftButtonDown="WindowDragRing_OnMouseLeftButtonDown" />
         <Border x:Name="WindowDragRingBottom"
                 Height="14"
                 HorizontalAlignment="Stretch"

@@ -9,19 +9,17 @@
             code (including TextBox and FlowDocumentScrollViewer templates)
             receive the same visual language automatically.
         -->
-        <SolidColorBrush x:Key="CanvasScrollBarThumbBrush" Color="#A86F8189" />
-        <SolidColorBrush x:Key="CanvasScrollBarThumbBorderBrush" Color="#586E7E84" />
-        <SolidColorBrush x:Key="CanvasScrollBarThumbHoverBrush" Color="#D09DB0B7" />
-        <SolidColorBrush x:Key="CanvasScrollBarThumbPressedBrush" Color="#E2C6D2D6" />
-        <SolidColorBrush x:Key="CanvasScrollBarThumbHoverBorderBrush" Color="#9EBDCAD0" />
-        <SolidColorBrush x:Key="CanvasScrollBarThumbPressedBorderBrush" Color="#C9E1E6E8" />
+        <!-- Chrome-like overlay-scrollbar palette: transparent track, no arrows,
+             and a small neutral capsule that gains contrast only on interaction. -->
+        <SolidColorBrush x:Key="CanvasScrollBarThumbBrush" Color="#9A7A858A" />
+        <SolidColorBrush x:Key="CanvasScrollBarThumbHoverBrush" Color="#C09AA6AB" />
+        <SolidColorBrush x:Key="CanvasScrollBarThumbPressedBrush" Color="#D4C0C9CD" />
 
         <Style x:Key="CanvasScrollBarPageButton" TargetType="RepeatButton">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
-            <!-- Keep native mouse/keyboard scrolling available; remove only tab-stop noise. -->
-            <Setter Property="Focusable" Value="True" />
+            <Setter Property="Focusable" Value="False" />
             <Setter Property="IsTabStop" Value="False" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -39,7 +37,11 @@
             <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Foreground" Value="{StaticResource CanvasScrollBarThumbBrush}" />
-            <Setter Property="Focusable" Value="False" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <!-- Keep native mouse/keyboard scrolling available; remove only tab-stop noise. -->
+            <Setter Property="Focusable" Value="True" />
             <Setter Property="IsTabStop" Value="False" />
             <Setter Property="SnapsToDevicePixels" Value="True" />
             <Setter Property="Template">
@@ -71,49 +73,30 @@
                                 <Track.Thumb>
                                     <Thumb x:Name="ScrollThumb"
                                            Background="{TemplateBinding Foreground}"
-                                           BorderBrush="{StaticResource CanvasScrollBarThumbBorderBrush}"
-                                           BorderThickness="1"
-                                           MinHeight="28"
+                                           BorderBrush="Transparent"
+                                           BorderThickness="0"
+                                           MinHeight="24"
                                            Focusable="False"
                                            IsTabStop="False">
                                         <Thumb.Template>
                                             <ControlTemplate TargetType="Thumb">
-                                                <Grid Margin="2,1"
+                                                <Grid Margin="0.5"
                                                       SnapsToDevicePixels="True">
                                                     <Border x:Name="ThumbBody"
                                                             Background="{TemplateBinding Background}"
-                                                            BorderBrush="{TemplateBinding BorderBrush}"
-                                                            BorderThickness="{TemplateBinding BorderThickness}"
-                                                            CornerRadius="4" />
-                                                    <Border x:Name="ThumbSheen"
-                                                            Margin="1"
-                                                            BorderBrush="#35FFFFFF"
-                                                            BorderThickness="0,1,0,0"
-                                                            CornerRadius="3"
-                                                            IsHitTestVisible="False" />
+                                                            BorderThickness="0"
+                                                            CornerRadius="3" />
                                                 </Grid>
                                                 <ControlTemplate.Triggers>
                                                     <Trigger Property="IsMouseOver" Value="True">
                                                         <Setter TargetName="ThumbBody"
                                                                 Property="Background"
                                                                 Value="{StaticResource CanvasScrollBarThumbHoverBrush}" />
-                                                        <Setter TargetName="ThumbBody"
-                                                                Property="BorderBrush"
-                                                                Value="{StaticResource CanvasScrollBarThumbHoverBorderBrush}" />
-                                                        <Setter TargetName="ThumbSheen"
-                                                                Property="Opacity"
-                                                                Value="1" />
                                                     </Trigger>
                                                     <Trigger Property="IsDragging" Value="True">
                                                         <Setter TargetName="ThumbBody"
                                                                 Property="Background"
                                                                 Value="{StaticResource CanvasScrollBarThumbPressedBrush}" />
-                                                        <Setter TargetName="ThumbBody"
-                                                                Property="BorderBrush"
-                                                                Value="{StaticResource CanvasScrollBarThumbPressedBorderBrush}" />
-                                                        <Setter TargetName="ThumbSheen"
-                                                                Property="Opacity"
-                                                                Value="1" />
                                                     </Trigger>
                                                 </ControlTemplate.Triggers>
                                             </ControlTemplate>
@@ -124,17 +107,17 @@
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="Orientation" Value="Vertical">
-                                <Setter Property="Width" Value="10" />
-                                <Setter TargetName="ScrollThumb" Property="MinHeight" Value="28" />
+                                <Setter Property="Width" Value="5" />
+                                <Setter TargetName="ScrollThumb" Property="MinHeight" Value="24" />
                                 <Setter TargetName="ScrollThumb" Property="MinWidth" Value="0" />
                             </Trigger>
                             <Trigger Property="Orientation" Value="Horizontal">
                                 <Setter TargetName="PART_Track"
                                         Property="IsDirectionReversed"
                                         Value="False" />
-                                <Setter Property="Height" Value="10" />
+                                <Setter Property="Height" Value="5" />
                                 <Setter TargetName="ScrollThumb" Property="MinHeight" Value="0" />
-                                <Setter TargetName="ScrollThumb" Property="MinWidth" Value="28" />
+                                <Setter TargetName="ScrollThumb" Property="MinWidth" Value="24" />
                                 <Setter TargetName="DecreaseButton"
                                         Property="Command"
                                         Value="{x:Static ScrollBar.PageLeftCommand}" />
